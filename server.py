@@ -210,6 +210,12 @@ def db_attempt_activate(user_id, username, submitted_code):
         return True, "Bot Activated Successfully! All SHA-256 Crash Monitor features are now unlocked."
 
 
+def db_get_activated_user_ids():
+    with db_conn() as conn:
+        rows = conn.execute("SELECT user_id FROM telegram_users WHERE activated = 1").fetchall()
+        return [r["user_id"] for r in rows]
+
+
 def db_save_digest_io(user_id, round_id, now_crash_x, digest, output_message):
     with db_conn() as conn:
         conn.execute(
@@ -414,6 +420,7 @@ def send_telegram_reply(token, chat_id, text, reply_markup=None):
 def apply_digest_unlocked(state, digest, round_id, now_crash_x, user_id):
     digest_clean = digest.strip().lower()
     queue = [round(float(x), 2) for x in state["fixed_odds"]]
+    state["prediction_enabled"] = True
     state["now_crash_x"] = round(float(now_crash_x), 2)
     state["current_round_id"] = int(round_id)
     state["active_digest"] = {
@@ -520,14 +527,15 @@ def process_telegram_message(state, text_raw, user_id, username):
         return format_digest_history_message(), MAIN_KEYBOARD
 
     # Digest paste (via /digest <sha256>, ForceReply prompt, or direct 64-hex paste)
-    if cmd == "/digest" or is_pending_dig or SHA256_RE.match(msg_text):
-        candidate = arg if cmd == "/digest" else msg_text
-        if not SHA256_RE.match(candidate):
+    hex_match = re.search(r"\b([a-fA-F0-9]{64})\b", arg if cmd == "/digest" else msg_text)
+    if cmd == "/digest" or is_pending_dig or hex_match:
+        if not hex_match:
             return (
                 "Invalid SHA-256 Digest.\n"
                 "Please paste a valid 64-character hexadecimal SHA-256 digest copied from the website.",
                 {"force_reply": True, "selective": True} if is_pending_dig else MAIN_KEYBOARD
             )
+        candidate = hex_match.group(1)
         db_set_pending_digest(uid, pending=False)
         out_msg = apply_digest_unlocked(
             state,
@@ -643,6 +651,7 @@ class AviatorPublicHandler(SimpleHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid round payload"})
             return
 
+        round_update_msg = ""
         with state_lock:
             monitor_state["current_round_id"] = round_id
             monitor_state["now_crash_x"] = actual_x
@@ -667,7 +676,19 @@ class AviatorPublicHandler(SimpleHTTPRequestHandler):
                 })
                 monitor_state["comparisons"] = monitor_state["comparisons"][:100]
 
+                outcome_tag = "SAFE HIT" if hit else "MISS"
+                sign = "+" if diff >= 0 else ""
+                round_update_msg = (
+                    f"Round #{round_id} Finished: {actual_x:.2f}x | Est: {pred_x:.2f}x [{outcome_tag} {sign}{diff:.2f}x]\n\n"
+                    + format_monitor_message(monitor_state)
+                )
+
             save_state_unlocked(monitor_state)
+
+        if round_update_msg and TELEGRAM_BOT_TOKEN:
+            for uid in db_get_activated_user_ids():
+                if str(uid).isdigit():
+                    send_telegram_reply(TELEGRAM_BOT_TOKEN, uid, round_update_msg, reply_markup=MAIN_KEYBOARD)
 
         self._send_json(HTTPStatus.OK, {"ok": True})
 

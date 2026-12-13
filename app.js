@@ -997,7 +997,7 @@
     el.lastFairResult.textContent = `Round #${r.round} -> ${r.multiplier.toFixed(2)}x`;
     el.lastFairServerSeed.textContent = r.serverSeed;
     el.lastFairCombined.textContent = r.combined;
-    el.lastFairHash.textContent = `${r.hash}  (Verified SHA-256)`;
+    el.lastFairHash.textContent = r.hash;
   }
 
   function openFairModal() {
