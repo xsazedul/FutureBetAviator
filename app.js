@@ -117,6 +117,7 @@
     balance: 250.0,
     roundNumber: 1042,
     phase: 'WAITING', // 'WAITING' | 'FLYING' | 'CRASHED'
+    launching: false,
     phaseStartMs: performance.now(),
     currentMultiplier: 1.0,
     targetCrashMultiplier: 2.0,
@@ -627,7 +628,35 @@
     updateAllPanelsUI();
   }
 
-  function enterFlyingPhase() {
+  async function enterFlyingPhase() {
+    if (state.launching) return;
+    state.launching = true;
+
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 450);
+      const res = await fetch('/api/round/next', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roundId: state.roundNumber }),
+        signal: ctrl.signal
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = await res.json();
+        if (typeof data.crashX === 'number' && data.crashX >= 1.0) {
+          state.targetCrashMultiplier = Math.round(data.crashX * 100) / 100;
+          if (state._pendingFairRecord) {
+            state._pendingFairRecord.multiplier = state.targetCrashMultiplier;
+          }
+        }
+      }
+    } catch (_) {
+      // Fallback to Provably Fair multiplier if server endpoint unavailable
+    } finally {
+      state.launching = false;
+    }
+
     state.phase = 'FLYING';
     state.phaseStartMs = performance.now();
     state.currentMultiplier = 1.0;
@@ -911,7 +940,7 @@
         nowSec
       });
 
-      if (elapsed >= WAIT_DURATION_MS) {
+      if (elapsed >= WAIT_DURATION_MS && !state.launching) {
         enterFlyingPhase();
       }
     } else if (state.phase === 'FLYING') {

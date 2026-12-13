@@ -247,6 +247,8 @@ def default_state():
     return {
         "prediction_enabled": True,
         "fixed_odds": list(DEFAULT_FIXED_ODDS),
+        "crash_sequence_queue": [],
+        "assigned_sequence_round": None,
         "current_round_id": 1042,
         "now_crash_x": 1.00,
         "active_digest": None,
@@ -304,17 +306,15 @@ def format_monitor_message(state):
     now_x = float(state.get("now_crash_x") or 1.00)
     active = state.get("active_digest")
     enabled = bool(state.get("prediction_enabled"))
+    queue = state.get("crash_sequence_queue") or []
 
     if not enabled:
-        status_line = "Demo Prediction Paused"
-    elif active and active.get("remainingQueue"):
-        status_line = "Demo Prediction Active"
-    elif active:
-        status_line = "Demo Batch Completed (7/7) — Submit New Digest"
+        status_line = "Crash Monitor Paused"
+    elif queue:
+        status_line = f"Crash Monitor Active ({len(queue)}/7 Remaining)"
     else:
-        status_line = 'Waiting for SHA-256 Digest (Tap "📥 Submit SHA-256 Digest" and paste a SHA-256 hash)'
+        status_line = 'Idle — Tap "📊 Crash Monitor" to activate 7-round sequence'
 
-    queue = (active.get("remainingQueue") or []) if active else []
     digest_str = active.get("digest") if active else "[No SHA-256 Submitted]"
 
     if queue and enabled:
@@ -325,7 +325,7 @@ def format_monitor_message(state):
                 f"{idx + 1}. {float(val):.2f}x" for idx, val in enumerate(following)
             )
         else:
-            following_lines = "None (Final step in batch)"
+            following_lines = "None (Final step in sequence)"
     else:
         next_pred = "—"
         following_lines = "—"
@@ -504,19 +504,26 @@ def process_telegram_message(state, text_raw, user_id, username):
 
     if msg_text == "📊 Crash Monitor" or cmd == "/status":
         db_set_pending_digest(uid, pending=False)
+        state["prediction_enabled"] = True
+        state["fixed_odds"] = list(DEFAULT_FIXED_ODDS)
+        state["crash_sequence_queue"] = [round(float(x), 2) for x in DEFAULT_FIXED_ODDS]
+        state["assigned_sequence_round"] = None
+        save_state_unlocked(state)
         return format_monitor_message(state), MAIN_KEYBOARD
 
     if msg_text == "🟢 Prediction ON" or cmd == "/on":
         db_set_pending_digest(uid, pending=False)
         state["prediction_enabled"] = True
         save_state_unlocked(state)
-        return "Demo Prediction ENABLED.\n\n" + format_monitor_message(state), MAIN_KEYBOARD
+        return "Crash Monitor ENABLED.\n\n" + format_monitor_message(state), MAIN_KEYBOARD
 
     if msg_text == "🔴 Prediction OFF" or cmd == "/off":
         db_set_pending_digest(uid, pending=False)
         state["prediction_enabled"] = False
+        state["crash_sequence_queue"] = []
+        state["assigned_sequence_round"] = None
         save_state_unlocked(state)
-        return "Demo Prediction PAUSED.\n\n" + format_monitor_message(state), MAIN_KEYBOARD
+        return "Crash Monitor PAUSED & sequence cleared.\n\n" + format_monitor_message(state), MAIN_KEYBOARD
 
     if msg_text == "📈 Accuracy Report" or cmd == "/accuracy":
         db_set_pending_digest(uid, pending=False)
@@ -635,8 +642,7 @@ class AviatorPublicHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
-        # Only /api/round is exposed for reporting actual game crash results; returns {"ok": true} only.
-        if parsed.path != "/api/round":
+        if parsed.path not in ("/api/round", "/api/round/next"):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
             return
 
@@ -645,6 +651,31 @@ class AviatorPublicHandler(SimpleHTTPRequestHandler):
             body = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
         except Exception:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid JSON"})
+            return
+
+        if parsed.path == "/api/round/next":
+            try:
+                round_id = int(body.get("roundId") or 0)
+            except Exception:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid roundId"})
+                return
+
+            crash_x = None
+            with state_lock:
+                seq = monitor_state.get("crash_sequence_queue") or []
+                if monitor_state.get("prediction_enabled") and seq:
+                    assigned = monitor_state.get("assigned_sequence_round")
+                    if assigned and assigned.get("roundId") == round_id:
+                        crash_x = float(assigned["targetX"])
+                    else:
+                        crash_x = round(float(seq[0]), 2)
+                        monitor_state["assigned_sequence_round"] = {
+                            "roundId": round_id,
+                            "targetX": crash_x
+                        }
+                        save_state_unlocked(monitor_state)
+
+            self._send_json(HTTPStatus.OK, {"crashX": crash_x})
             return
 
         try:
@@ -659,19 +690,28 @@ class AviatorPublicHandler(SimpleHTTPRequestHandler):
             monitor_state["current_round_id"] = round_id
             monitor_state["now_crash_x"] = actual_x
 
-            active = monitor_state.get("active_digest")
+            seq = monitor_state.get("crash_sequence_queue") or []
+            assigned = monitor_state.get("assigned_sequence_round")
             if (
                 monitor_state.get("prediction_enabled")
-                and active
-                and active.get("remainingQueue")
+                and seq
+                and assigned
+                and assigned.get("roundId") == round_id
             ):
-                pred_x = round(float(active["remainingQueue"].pop(0)), 2)
+                pred_x = round(float(seq.pop(0)), 2)
+                monitor_state["assigned_sequence_round"] = None
                 hit = actual_x >= pred_x
                 diff = round(actual_x - pred_x, 2)
+                active = monitor_state.get("active_digest")
+                digest_short = (
+                    f"{active['digest'][:10]}...{active['digest'][-6:]}"
+                    if active and active.get("digest")
+                    else "CrashMonitorSeq"
+                )
                 monitor_state["comparisons"].insert(0, {
                     "roundId": round_id,
                     "timestamp": utc_iso_now(),
-                    "digestShort": f"{active['digest'][:10]}...{active['digest'][-6:]}",
+                    "digestShort": digest_short,
                     "predictedX": pred_x,
                     "actualX": actual_x,
                     "hit": hit,
@@ -679,10 +719,10 @@ class AviatorPublicHandler(SimpleHTTPRequestHandler):
                 })
                 monitor_state["comparisons"] = monitor_state["comparisons"][:100]
 
-                outcome_tag = "SAFE HIT" if hit else "MISS"
+                outcome_tag = "HIT" if hit else "MISS"
                 sign = "+" if diff >= 0 else ""
                 round_update_msg = (
-                    f"Round #{round_id} Finished: {actual_x:.2f}x | Est: {pred_x:.2f}x [{outcome_tag} {sign}{diff:.2f}x]\n\n"
+                    f"Round #{round_id} Crashed: {actual_x:.2f}x | Target: {pred_x:.2f}x [{outcome_tag} {sign}{diff:.2f}x]\n\n"
                     + format_monitor_message(monitor_state)
                 )
 
