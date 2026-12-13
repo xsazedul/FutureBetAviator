@@ -706,11 +706,22 @@ def main():
         print("One-time bot activation has been reset in bot_activation.db.")
         return
 
-    server = ExclusiveHTTPServer(("127.0.0.1", 8765), AviatorPublicHandler)
+    port = int(os.environ.get("PORT", "8765"))
+    try:
+        server = ExclusiveHTTPServer(("127.0.0.1", port), AviatorPublicHandler)
+    except OSError as exc:
+        print(
+            f"Cannot bind http://127.0.0.1:{port} ({exc}).\n"
+            "Another server.py is likely already running on this port, or Windows reserved the port.\n"
+            "Stop the existing server or run on another port: $env:PORT=8080; python server.py",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     poller = threading.Thread(target=telegram_poller_loop, daemon=True)
     poller.start()
 
-    print("Aviator Server & Backend Telegram Bot running on http://127.0.0.1:8765", flush=True)
+    print(f"Aviator Server & Backend Telegram Bot running on http://127.0.0.1:{port}", flush=True)
     server.serve_forever()
 
 
