@@ -312,7 +312,7 @@ def format_monitor_message(state):
     elif active:
         status_line = "Demo Batch Completed (7/7) — Submit New Digest"
     else:
-        status_line = "Waiting for SHA-256 Digest"
+        status_line = 'Waiting for SHA-256 Digest (Tap "📥 Submit SHA-256 Digest" and paste a SHA-256 hash)'
 
     queue = (active.get("remainingQueue") or []) if active else []
     digest_str = active.get("digest") if active else "[No SHA-256 Submitted]"
