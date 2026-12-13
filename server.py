@@ -47,7 +47,7 @@ def load_env_file():
 load_env_file()
 
 # Server-side-only configuration (never exposed to website frontend or public HTTP responses)
-DEFAULT_FIXED_ODDS = [2.58, 4.98, 1.98, 1.74, 5.84, 3.69, 2.70]
+DEFAULT_FIXED_ODDS = [2.58, 4.98, 3.98, 7.74, 5.84, 3.69, 2.70]
 TELEGRAM_BOT_TOKEN = os.environ.get("AVIATOR_TG_BOT_TOKEN", "").strip()
 INITIAL_CODE_HASH = "3482fb9ba3cf19a1cbb732c841ffb3deea96df8a20e3c2cb7dba0c14832f68b8"
 
