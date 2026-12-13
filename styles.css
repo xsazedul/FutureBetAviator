@@ -1445,10 +1445,11 @@ html, body {
   justify-content: center;
   gap: 2px;
   cursor: pointer;
+  touch-action: manipulation;
   color: #ffffff;
   padding: 8px 12px;
   min-height: 68px;
-  transition: transform 0.08s, filter 0.15s, box-shadow 0.15s;
+  transition: transform 0.06s, filter 0.12s, box-shadow 0.12s;
 }
 
 .action-bet-btn:active:not(:disabled) {

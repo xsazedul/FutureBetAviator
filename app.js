@@ -333,41 +333,52 @@
     const btn = document.getElementById(`actionBtn${idx}`);
     const autoBtn = document.getElementById(`autoplayOpenBtn${idx}`);
     const autoLabel = document.getElementById(`autoplayLabel${idx}`);
-    const stepBtns = card.querySelectorAll('.step-btn, .quick-chip');
 
     const isLocked = p.status !== 'idle';
-    input.disabled = isLocked;
-    stepBtns.forEach((b) => {
-      b.disabled = isLocked;
-    });
+    if (input.disabled !== isLocked) {
+      input.disabled = isLocked;
+      card.querySelectorAll('.step-btn, .quick-chip').forEach((b) => {
+        b.disabled = isLocked;
+      });
+    }
 
-    card.classList.remove('has-active-bet', 'has-queued-bet');
-    btn.classList.remove('state-bet', 'state-cancel', 'state-cashout');
-
+    let targetMode = 'bet';
     if (p.status === 'idle') {
-      btn.classList.add('state-bet');
-      const hint = state.phase === 'FLYING' ? '<span class="btn-hint">Next round</span>' : '';
-      btn.innerHTML = `
-        <span class="btn-title">BET</span>
-        <span class="btn-sub">${formatMoney(p.stake)} USD</span>
-        ${hint}
-      `;
+      targetMode = state.phase === 'FLYING' ? 'bet-next' : 'bet';
     } else if (p.status === 'queued') {
-      card.classList.add('has-queued-bet');
-      btn.classList.add('state-cancel');
-      btn.innerHTML = `
-        <span class="btn-title">CANCEL</span>
-        <span class="btn-hint">Waiting for next round</span>
-      `;
+      targetMode = 'queued';
     } else if (p.status === 'active') {
-      if (state.phase === 'WAITING') {
+      targetMode = state.phase === 'WAITING' ? 'cancel-wait' : 'cashout';
+    }
+
+    if (btn.dataset.uiMode !== targetMode) {
+      btn.dataset.uiMode = targetMode;
+      card.classList.remove('has-active-bet', 'has-queued-bet');
+      btn.classList.remove('state-bet', 'state-cancel', 'state-cashout');
+
+      if (targetMode === 'bet' || targetMode === 'bet-next') {
+        btn.classList.add('state-bet');
+        const hint = targetMode === 'bet-next' ? '<span class="btn-hint">Next round</span>' : '';
+        btn.innerHTML = `
+          <span class="btn-title">BET</span>
+          <span class="btn-sub">${formatMoney(p.stake)} USD</span>
+          ${hint}
+        `;
+      } else if (targetMode === 'queued') {
+        card.classList.add('has-queued-bet');
+        btn.classList.add('state-cancel');
+        btn.innerHTML = `
+          <span class="btn-title">CANCEL</span>
+          <span class="btn-hint">Waiting for next round</span>
+        `;
+      } else if (targetMode === 'cancel-wait') {
         card.classList.add('has-queued-bet');
         btn.classList.add('state-cancel');
         btn.innerHTML = `
           <span class="btn-title">CANCEL</span>
           <span class="btn-sub">${formatMoney(p.stake)} USD</span>
         `;
-      } else {
+      } else if (targetMode === 'cashout') {
         card.classList.add('has-active-bet');
         btn.classList.add('state-cashout');
         const liveWin = p.stake * state.currentMultiplier;
@@ -376,14 +387,27 @@
           <span class="btn-sub">${formatMoney(liveWin)} USD</span>
         `;
       }
+    } else {
+      // Update only the text node in place so mouse/touch presses are never dropped
+      const subEl = btn.querySelector('.btn-sub');
+      if (subEl) {
+        const nextText =
+          targetMode === 'cashout'
+            ? `${formatMoney(p.stake * state.currentMultiplier)} USD`
+            : `${formatMoney(p.stake)} USD`;
+        if (subEl.textContent !== nextText) {
+          subEl.textContent = nextText;
+        }
+      }
     }
 
-    if (p.autoplay.active) {
-      autoBtn.classList.add('active');
-      autoLabel.textContent = `Stop (${p.autoplay.remaining})`;
-    } else {
-      autoBtn.classList.remove('active');
-      autoLabel.textContent = 'Autoplay';
+    const wantAutoActive = Boolean(p.autoplay.active);
+    if (autoBtn.classList.contains('active') !== wantAutoActive) {
+      autoBtn.classList.toggle('active', wantAutoActive);
+    }
+    const nextAutoText = wantAutoActive ? `Stop (${p.autoplay.remaining})` : 'Autoplay';
+    if (autoLabel.textContent !== nextAutoText) {
+      autoLabel.textContent = nextAutoText;
     }
   }
 
@@ -1191,7 +1215,16 @@
       const autoVal = document.getElementById(`autoCashoutVal${idx}`);
       const autoplayBtn = document.getElementById(`autoplayOpenBtn${idx}`);
 
-      actionBtn.addEventListener('click', () => handleActionButtonClick(idx));
+      let lastPointerHandledAt = 0;
+      actionBtn.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        lastPointerHandledAt = performance.now();
+        handleActionButtonClick(idx);
+      });
+      actionBtn.addEventListener('click', () => {
+        if (performance.now() - lastPointerHandledAt < 450) return;
+        handleActionButtonClick(idx);
+      });
 
       card.querySelectorAll('.step-btn').forEach((sb) => {
         sb.addEventListener('click', () => {
