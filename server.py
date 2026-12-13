@@ -411,8 +411,8 @@ def send_telegram_reply(token, chat_id, text, reply_markup=None):
     def _worker():
         try:
             telegram_api_call(token, "sendMessage", payload, timeout=10)
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"[TG sendMessage error] chat={chat_id}: {exc}", flush=True)
 
     threading.Thread(target=_worker, daemon=True).start()
 
@@ -585,6 +585,8 @@ def telegram_poller_loop():
                         if upd_id > int(monitor_state.get("lastUpdateId") or 0):
                             monitor_state["lastUpdateId"] = upd_id
                         if text.strip():
+                            label = "code/text" if not text.strip().startswith("/") and not db_is_user_activated(tg_user_id) else text.strip()[:30]
+                            print(f"[TG update] id={upd_id} user={tg_user_id} msg={label}", flush=True)
                             reply_text, markup = process_telegram_message(
                                 monitor_state, text, tg_user_id, f"@{username}"
                             )
@@ -592,7 +594,8 @@ def telegram_poller_loop():
 
                     if reply_text and chat_id:
                         send_telegram_reply(token, chat_id, reply_text, reply_markup=markup)
-        except Exception:
+        except Exception as exc:
+            print(f"[TG poller error] {exc}", flush=True)
             time.sleep(4.0)
 
 
@@ -693,17 +696,21 @@ class AviatorPublicHandler(SimpleHTTPRequestHandler):
         self._send_json(HTTPStatus.OK, {"ok": True})
 
 
+class ExclusiveHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = False
+
+
 def main():
     if "--reset-activation" in sys.argv:
         db_reset_activation()
         print("One-time bot activation has been reset in bot_activation.db.")
         return
 
+    server = ExclusiveHTTPServer(("127.0.0.1", 8765), AviatorPublicHandler)
     poller = threading.Thread(target=telegram_poller_loop, daemon=True)
     poller.start()
 
-    server = ThreadingHTTPServer(("127.0.0.1", 8765), AviatorPublicHandler)
-    print("Aviator Server & Backend Telegram Bot running on http://127.0.0.1:8765")
+    print("Aviator Server & Backend Telegram Bot running on http://127.0.0.1:8765", flush=True)
     server.serve_forever()
 
 
