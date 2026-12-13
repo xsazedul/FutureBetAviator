@@ -1,6 +1,6 @@
 <div align="center">
 
-# ✈️ FutureBrtAviator
+# ✈️ FutureBetAviator
 
 **High-DPI Aviator Crash Game Simulation with Provably Fair SHA-256 Verification & Backend Telegram Bot Integration**
 
@@ -34,7 +34,7 @@
 ## 📁 Project Structure
 
 ```text
-FutureBrtAviator/
+FutureBetAviator/
 ├── index.html        # Main game layout & modals
 ├── styles.css        # Responsive dark theme & BetWinner-style top header
 ├── app.js            # Core crash state machine, dual bet panels & local persistence
@@ -57,8 +57,8 @@ FutureBrtAviator/
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/xsazedul/FutureBrtAviator.git
-cd FutureBrtAviator
+git clone https://github.com/xsazedul/FutureBetAviator.git
+cd FutureBetAviator
 ```
 
 ### 2. (Optional) Configure Telegram Bot Token
